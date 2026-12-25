@@ -24,9 +24,21 @@ jobs:
         with:
           fetch-depth: 0 # 全履歴を取得（変更ファイルの検出用）
 
-      # 依存関係のインストール
+      # Bun のセットアップ（常に最新版を使う）
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # 依存関係のインストール（bun.lock と食い違う場合は失敗させる）
       - name: Install dependencies
-        run: npm install
+        run: bun install --frozen-lockfile
+
+      # 脆弱性の確認（high 以上があれば失敗させる）
+      # 除外中の2件は SVGO が使う domutils の問題。自分たちの SVG しか処理しないので影響は小さい
+      # SVGO が対応したら --ignore を外す
+      - name: Audit dependencies
+        run: bun audit --audit-level=high --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr
 
       # 変更されたファイルの検出（オプション）
       - name: Get changed files
@@ -37,25 +49,18 @@ jobs:
             src/**/*.{js,ts,scss}
             htdocs/**/*.html
 
-      # JavaScript/TypeScriptのリント
-      - name: Run ESLint
-        if: steps.changed-files.outputs.any_changed == 'true'
-        run: npm run lint
-        continue-on-error: true # エラーでも続行
+      # 型チェック（エラーがあれば失敗させる）
+      - name: Type check
+        run: bun run typecheck
 
-      # ESLintのレポート生成
-      - name: ESLint Report
-        uses: reviewdog/action-eslint@v1
-        with:
-          github_token: ${{ secrets.github_token }}
-          reporter: github-pr-review
-          eslint_flags: "src/**/*.{js,ts}"
-          fail_level: error
+      # JavaScript/TypeScriptのリント（指摘は差分の行に注釈で表示し、エラーがあれば失敗させる）
+      - name: Run Oxlint
+        run: bun run lint:check --format=github
 
       # SCSSのリント
       - name: Run Stylelint
         if: steps.changed-files.outputs.any_changed == 'true'
-        run: npm run lint:css
+        run: bun run lint:css
         continue-on-error: true
 
       # Stylelintのレポート生成
